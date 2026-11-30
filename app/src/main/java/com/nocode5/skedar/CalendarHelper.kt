@@ -50,7 +50,7 @@ object CalendarHelper {
         val existing = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            existing.add("${o.getString("title")}\vert{}${o.getInt("year")}|${o.getInt("month")}\vert{}${o.getInt("day")}")
+            existing.add("${o.getString("title")}\nert{}${o.getInt("year")}|${o.getInt("month")}\nert{}${o.getInt("day")}")
         }
         var added = 0
         for (block in unfolded.split("BEGIN:VEVENT").drop(1)) {
@@ -70,7 +70,7 @@ object CalendarHelper {
                 val d = digits.substring(6, 8).toIntOrNull() ?: 1
                 val cat = if (isYearly || summary.contains("birthday", true)) "Birthday" else if (summary.contains("anniversary", true)) "Anniversary" else "Event"
                 val title = if (summary.startsWith("[")) summary else "[$cat]$summary"
-                val key = "$title\vert{}$y|$m\vert{}$d"
+                val key = "$title\nert{}$y|$m\nert{}$d"
                 if (existing.add(key)) {
                     arr.put(JSONObject().apply { put("title", title); put("category", cat); put("year", y); put("month", m); put("day", d) })
                     added++
