@@ -15,6 +15,41 @@ object CalendarHelper {
     fun hasWritePermission(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     fun addEntry(context: Context, title: String, category: String, year: Int, monthZeroBased: Int, day: Int): Boolean {
+        val formattedTitle = "[$category]$title"
+        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        arr.put(JSONObject().apply {
+            put("title", formattedTitle); put("category", category); put("year", year); put("month", monthZeroBased); put("day", day)
+        })
+        prefs.edit().putString("items", arr.toString()).apply()
+
+        if (hasReadPermission(context) && hasWritePermission(context)) {
+            try {
+                val calId = getPrimaryCalendarId(context) ?: return true
+                val startCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 9, 0, 0) }
+                val endCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 10, 0, 0)
+
+
+cd ~/Skedulr
+
+cat << 'EOF' > app/src/main/java/com/nocode5/skedar/CalendarHelper.kt
+package com.nocode5.skedar
+
+import android.Manifest
+import android.content.*
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.*
+
+object CalendarHelper {
+    fun hasReadPermission(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    fun hasWritePermission(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun addEntry(context: Context, title: String, category: String, year: Int, monthZeroBased: Int, day: Int): Boolean {
         val formattedTitle = "[$category] $title"
         val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
         val arr = JSONArray(prefs.getString("items", "[]"))
@@ -41,6 +76,65 @@ object CalendarHelper {
             } catch (_: Exception) {}
         }
         return true
+    }
+
+    fun importIcsContent(context: Context, rawText: String): Int {
+        val unfolded = rawText.replace("\r\n ", "").replace("\n ", "").replace("\r\n\t", "").replace("\n\t", "")
+        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        val existing = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            existing.add("${o.getString("title")}|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}")
+        }
+        var added = 0
+        for (block in unfolded.split("BEGIN:VEVENT").drop(1)) {
+            val body = block.substringBefore("END:VEVENT")
+            var summary = ""; var dtStart = ""; var isYearly = false
+            for (line in body.lines()) {
+                when {
+                    line.startsWith("SUMMARY") -> summary = line.substringAfter(":").replace("\\,", ",").replace("\\n", " ").trim()
+                    line.startsWith("DTSTART") -> dtStart = line.substringAfter(":").trim()
+                    line.startsWith("RRULE") && line.contains("FREQ=YEARLY") -> isYearly = true
+                }
+            }
+            val digits = dtStart.filter { it.isDigit() }
+            if (summary.isNotEmpty() && digits.length >= 8) {
+                val y = digits.substring(0, 4).toIntOrNull() ?: continue
+                val m = (digits.substring(4, 6).toIntOrNull() ?: 1) - 1
+                val d = digits.substring(6, 8).toIntOrNull() ?: 1
+                val cat = if (isYearly || summary.contains("birthday", true)) "Birthday" else if (summary.contains("anniversary", true)) "Anniversary" else "Event"
+                val title = if (summary.startsWith("[")) summary else "[$cat] $summary"
+                val key = "$title|$y|$m|$d"
+                if (existing.add(key)) {
+                    arr.put(JSONObject().apply { put("title", title); put("category", cat); put("year", y); put("month", m); put("day", d) })
+                    added++
+                }
+            }
+        }
+        prefs.edit().putString("items", arr.toString()).apply()
+        return added
+    }
+
+    fun exportBackupJson(context: Context): String = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE).getString("items", "[]") ?: "[]"
+
+    fun importBackupJson(context: Context, jsonStr: String): Int {
+        val incoming = JSONArray(jsonStr)
+        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        val existing = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            existing.add("${o.getString("title")}|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}")
+        }
+        var added = 0
+        for (i in 0 until incoming.length()) {
+            val o = incoming.getJSONObject(i)
+            val key = "${o.getString("title")}|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}"
+            if (existing.add(key)) { arr.put(o); added++ }
+        }
+        prefs.edit().putString("items", arr.toString()).apply()
+        return added
     }
 
     fun deleteLocalEntriesForDate(context: Context, year: Int, monthZeroBased: Int, day: Int): Int {
@@ -132,18 +226,8 @@ object CalendarHelper {
             sb.append("TODAY'S AGENDA & OBSERVANCES:\n")
             combined.forEach { sb.append("• $it\n") }; sb.append("\n")
         }
-        if (!hasReadPermission(context)) return sb.append("NEXT UP:\nGrant calendar permission to sync Google Calendar.").toString().trim()
-        val now = System.currentTimeMillis()
-        val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-        ContentUris.appendId(builder, now); ContentUris.appendId(builder, now + 30L * 24 * 60 * 60 * 1000)
-        try {
-            context.contentResolver.query(builder.build(), arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN), "${CalendarContract.Instances.BEGIN} >= ?", arrayOf(now.toString()), "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
-                if (c.moveToFirst()) {
-                    val fmt = SimpleDateFormat("EEE, d MMM • h:mm a", Locale.getDefault())
-                    return sb.append("NEXT UP:\n${c.getString(0) ?: "Untitled Event"}\n${fmt.format(Date(c.getLong(1)))}").toString().trim()
-                }
-            }
-        } catch (_: Exception) {}
-        return sb.append("NEXT UP:\nNo upcoming events in the next 30 days.").toString().trim()
+        val arr = JSONArray(context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE).getString("items", "[]"))
+        sb.append("STORED LOCAL ENTRIES: ${arr.length()} items")
+        return sb.toString().trim()
     }
 }

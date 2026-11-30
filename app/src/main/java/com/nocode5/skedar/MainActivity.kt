@@ -2,12 +2,15 @@ package com.nocode5.skedar
 
 import android.Manifest
 import android.app.DatePickerDialog
+import android.content.ContentValues
 import android.os.*
+import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.*
+import java.io.File
 import java.util.*
 
 class MainActivity : AppCompatActivity() {
@@ -20,6 +23,19 @@ class MainActivity : AppCompatActivity() {
     private val requestPermissionsLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         refreshNextEvent(); findViewById<InteractiveCalendarView>(R.id.interactive_calendar).invalidate()
         SkedarWidgetProvider.updateAllWidgets(this); DailyReminderReceiver.scheduleDaily8AM(this)
+    }
+
+    private val importFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            val count = if (text.trimStart().startsWith("[")) CalendarHelper.importBackupJson(this, text) else CalendarHelper.importIcsContent(this, text)
+            refreshNextEvent(); findViewById<InteractiveCalendarView>(R.id.interactive_calendar).invalidate()
+            SkedarWidgetProvider.updateAllWidgets(this)
+            Toast.makeText(this, "Imported $count new entry(s)!", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +63,7 @@ class MainActivity : AppCompatActivity() {
             val local = CalendarHelper.getLocalEntriesForDate(this, y, m, d)
             val google = CalendarHelper.getGoogleEventsForDate(this, y, m, d)
             val all = (local + google + holidays.map { it.title }).distinct()
-            val msg = if (all.isEmpty()) "No Google Calendar events, holidays, or saved entries on $d/${m + 1}/$y." else all.joinToString("\n") { "• $it" }
+            val msg = if (all.isEmpty()) "No events, holidays, or saved entries on $d/${m + 1}/$y." else all.joinToString("\n") { "• $it" }
             val b = AlertDialog.Builder(this).setTitle("$d/${m + 1}/$y").setMessage(msg).setPositiveButton("Close", null)
                 .setNeutralButton("Add Entry") { _, _ -> selectedYear = y; selectedMonth = m; selectedDay = d; findViewById<Button>(R.id.btn_pick_date).text = "$d/${m + 1}/$y"; settingsPanel.visibility = View.VISIBLE }
             if (local.isNotEmpty()) b.setNegativeButton("Delete Local") { _, _ ->
@@ -61,6 +77,27 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_today_snap).setOnClickListener { calView.monthOffset = 0; prefs.edit().putInt("month_offset", 0).apply(); SkedarWidgetProvider.updateAllWidgets(this) }
         findViewById<Button>(R.id.btn_toggle_settings).setOnClickListener { refreshNextEvent(); settingsPanel.visibility = View.VISIBLE }
         findViewById<Button>(R.id.btn_close_settings).setOnClickListener { settingsPanel.visibility = View.GONE; calView.invalidate() }
+
+        findViewById<Button>(R.id.btn_import_ics).setOnClickListener { importFileLauncher.launch(arrayOf("*/*")) }
+        findViewById<Button>(R.id.btn_export_backup).setOnClickListener {
+            try {
+                val json = CalendarHelper.exportBackupJson(this)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, "Skedulr_Backup_${System.currentTimeMillis() / 1000}.json")
+                        put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                } else {
+                    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Skedulr_Backup.json").writeText(json)
+                }
+                Toast.makeText(this, "Saved backup JSON to Downloads!", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
 
         val rgShapes = findViewById<RadioGroup>(R.id.rg_shapes)
         val sbOpacity = findViewById<SeekBar>(R.id.sb_opacity); val tvAlphaLabel = findViewById<TextView>(R.id.tv_alpha_label)
