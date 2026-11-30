@@ -81,7 +81,26 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btn_import_ics).setOnClickListener { importFileLauncher.launch(arrayOf("*/*")) }
         findViewById<Button>(R.id.btn_clean_duplicates).setOnClickListener { val rem = CalendarHelper.deduplicateEntries(this); refreshNextEvent(); calView.invalidate(); SkedarWidgetProvider.updateAllWidgets(this); Toast.makeText(this, "Removed $rem duplicate entry(s)!", Toast.LENGTH_LONG).show() }
-        findViewById<Button>(R.id.btn_inspect_date).setOnClickListener { DatePickerDialog(this, { _, y, m, d -> val all = (CalendarHelper.getLocalEntriesForDate(this, y, m, d) + HolidayRepository.getHolidaysForDate(y, m, d).map { it.title }).distinct(); val msg = if (all.isEmpty()) "No entries on $d/${m + 1}/$y." else all.joinToString("\n") { "• $it" }; AlertDialog.Builder(this).setTitle("$d/${m + 1}/$y").setMessage(msg).setPositiveButton("Close", null).show() }, selectedYear, selectedMonth, selectedDay).show() }
+        findViewById<Button>(R.id.btn_inspect_date).setOnClickListener {
+            DatePickerDialog(this, { _, y, m, d ->
+                val local = CalendarHelper.getLocalEntriesForDate(this, y, m, d)
+                val all = (local + HolidayRepository.getHolidaysForDate(y, m, d).map { it.title }).distinct()
+                val msg = if (all.isEmpty()) "No entries on $d/${m + 1}/$y." else all.joinToString("\n") { "• $it" }
+                val dlg = AlertDialog.Builder(this).setTitle("$d/${m + 1}/$y").setMessage(msg).setPositiveButton("Close", null)
+                if (local.isNotEmpty()) {
+                    dlg.setNegativeButton("Delete an Item") { _, _ ->
+                        val items = local.toTypedArray()
+                        AlertDialog.Builder(this).setTitle("Tap item to delete ($d/${m + 1}/$y)")
+                            .setItems(items) { _, idx ->
+                                CalendarHelper.deleteSingleLocalEntry(this, y, m, d, items[idx])
+                                refreshNextEvent(); calView.invalidate(); SkedarWidgetProvider.updateAllWidgets(this)
+                                Toast.makeText(this, "Deleted: ${items[idx]}", Toast.LENGTH_SHORT).show()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                }
+                dlg.show()
+            }, selectedYear, selectedMonth, selectedDay).show()
+        }
         findViewById<Button>(R.id.btn_export_backup).setOnClickListener {
             try {
                 val json = CalendarHelper.exportBackupJson(this)

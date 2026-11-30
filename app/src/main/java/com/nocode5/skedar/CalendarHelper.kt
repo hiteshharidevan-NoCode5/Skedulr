@@ -11,9 +11,18 @@ object CalendarHelper {
         "hkh.ucod", "hkh2502", "hiteshh.private@gmail.com", "hiteshh.private@gmail.com family"
     )
 
-    private fun isJunkHeader(title: String): Boolean {
-        val core = title.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim().lowercase()
-        return core in ignoredSummaries
+    private fun normalizeCore(title: String): String =
+        title.replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase()
+
+    private fun isJunkHeader(title: String): Boolean = normalizeCore(title) in ignoredSummaries
+
+    private fun entryKey(title: String, category: String, year: Int, month: Int, day: Int): String {
+        val core = normalizeCore(title)
+        val isAnnual = category in listOf("Birthday", "Anniversary") || core.contains("birthday") || core.contains("anniversary")
+        return if (isAnnual) "ANNUAL|$core|$month|$day" else "$core|$year|$month|$day"
     }
 
     fun addEntry(context: Context, title: String, category: String, year: Int, monthZeroBased: Int, day: Int): Boolean {
@@ -34,8 +43,7 @@ object CalendarHelper {
         val existing = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val core = o.getString("title").replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim().lowercase()
-            existing.add("$core|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}")
+            existing.add(entryKey(o.getString("title"), o.optString("category", "Event"), o.getInt("year"), o.getInt("month"), o.getInt("day")))
         }
         var added = 0
         for (block in unfolded.split("BEGIN:VEVENT").drop(1)) {
@@ -56,7 +64,7 @@ object CalendarHelper {
                 val d = digits.substring(6, 8).toIntOrNull() ?: 1
                 val cat = if (isYearly || summary.contains("birthday", true)) "Birthday" else if (summary.contains("anniversary", true)) "Anniversary" else "Event"
                 val title = if (summary.startsWith("[")) summary else "[$cat] $summary"
-                val key = "${summary.lowercase()}|$y|$m|$d"
+                val key = entryKey(title, cat, y, m, d)
                 if (existing.add(key)) {
                     arr.put(JSONObject().apply { put("title", title); put("category", cat); put("year", y); put("month", m); put("day", d) })
                     added++
@@ -77,8 +85,7 @@ object CalendarHelper {
             val o = arr.getJSONObject(i)
             val rawTitle = o.getString("title").trim()
             if (isJunkHeader(rawTitle)) { removed++; continue }
-            val coreTitle = rawTitle.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim().lowercase()
-            val key = "$coreTitle|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}"
+            val key = entryKey(rawTitle, o.optString("category", "Event"), o.getInt("year"), o.getInt("month"), o.getInt("day"))
             if (seen.add(key)) kept.put(o) else removed++
         }
         prefs.edit().putString("items", kept.toString()).apply()
@@ -94,20 +101,37 @@ object CalendarHelper {
         val existing = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val core = o.getString("title").replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim().lowercase()
-            existing.add("$core|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}")
+            existing.add(entryKey(o.getString("title"), o.optString("category", "Event"), o.getInt("year"), o.getInt("month"), o.getInt("day")))
         }
         var added = 0
         for (i in 0 until incoming.length()) {
             val o = incoming.getJSONObject(i)
             val title = o.getString("title")
             if (isJunkHeader(title)) continue
-            val core = title.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim().lowercase()
-            val key = "$core|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}"
+            val key = entryKey(title, o.optString("category", "Event"), o.getInt("year"), o.getInt("month"), o.getInt("day"))
             if (existing.add(key)) { arr.put(o); added++ }
         }
         prefs.edit().putString("items", arr.toString()).apply()
         return added
+    }
+
+    fun deleteSingleLocalEntry(context: Context, year: Int, monthZeroBased: Int, day: Int, titleToRemove: String): Boolean {
+        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        val kept = JSONArray()
+        var removed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val isAnnual = o.optString("category", "") in listOf("Birthday", "Anniversary")
+            val matchesDate = o.getInt("month") == monthZeroBased && o.getInt("day") == day && (isAnnual || o.getInt("year") == year)
+            if (!removed && matchesDate && o.getString("title") == titleToRemove) {
+                removed = true
+            } else {
+                kept.put(o)
+            }
+        }
+        prefs.edit().putString("items", kept.toString()).apply()
+        return removed
     }
 
     fun deleteLocalEntriesForDate(context: Context, year: Int, monthZeroBased: Int, day: Int): Int {
@@ -133,7 +157,7 @@ object CalendarHelper {
             val isAnnual = o.optString("category", "") in listOf("Birthday", "Anniversary")
             if (o.getInt("month") == monthZeroBased && o.getInt("day") == day && (isAnnual || o.getInt("year") == year)) list.add(title)
         }
-        return list.distinct()
+        return list
     }
 
     fun getGoogleEventsForDate(context: Context, year: Int, monthZeroBased: Int, day: Int): List<String> = emptyList()
