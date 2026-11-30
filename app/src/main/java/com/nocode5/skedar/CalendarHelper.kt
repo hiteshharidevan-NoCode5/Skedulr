@@ -27,41 +27,6 @@ object CalendarHelper {
             try {
                 val calId = getPrimaryCalendarId(context) ?: return true
                 val startCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 9, 0, 0) }
-                val endCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 10, 0, 0)
-
-
-cd ~/Skedulr
-
-cat << 'EOF' > app/src/main/java/com/nocode5/skedar/CalendarHelper.kt
-package com.nocode5.skedar
-
-import android.Manifest
-import android.content.*
-import android.content.pm.PackageManager
-import android.provider.CalendarContract
-import androidx.core.content.ContextCompat
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.*
-
-object CalendarHelper {
-    fun hasReadPermission(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
-    fun hasWritePermission(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
-
-    fun addEntry(context: Context, title: String, category: String, year: Int, monthZeroBased: Int, day: Int): Boolean {
-        val formattedTitle = "[$category] $title"
-        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
-        val arr = JSONArray(prefs.getString("items", "[]"))
-        arr.put(JSONObject().apply {
-            put("title", formattedTitle); put("category", category); put("year", year); put("month", monthZeroBased); put("day", day)
-        })
-        prefs.edit().putString("items", arr.toString()).apply()
-
-        if (hasReadPermission(context) && hasWritePermission(context)) {
-            try {
-                val calId = getPrimaryCalendarId(context) ?: return true
-                val startCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 9, 0, 0) }
                 val endCal = Calendar.getInstance().apply { set(year, monthZeroBased, day, 10, 0, 0) }
                 val values = ContentValues().apply {
                     put(CalendarContract.Events.DTSTART, startCal.timeInMillis)
@@ -85,7 +50,7 @@ object CalendarHelper {
         val existing = mutableSetOf<String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            existing.add("${o.getString("title")}|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}")
+            existing.add("${o.getString("title")}\vert{}${o.getInt("year")}|${o.getInt("month")}\vert{}${o.getInt("day")}")
         }
         var added = 0
         for (block in unfolded.split("BEGIN:VEVENT").drop(1)) {
@@ -104,8 +69,8 @@ object CalendarHelper {
                 val m = (digits.substring(4, 6).toIntOrNull() ?: 1) - 1
                 val d = digits.substring(6, 8).toIntOrNull() ?: 1
                 val cat = if (isYearly || summary.contains("birthday", true)) "Birthday" else if (summary.contains("anniversary", true)) "Anniversary" else "Event"
-                val title = if (summary.startsWith("[")) summary else "[$cat] $summary"
-                val key = "$title|$y|$m|$d"
+                val title = if (summary.startsWith("[")) summary else "[$cat]$summary"
+                val key = "$title\vert{}$y|$m\vert{}$d"
                 if (existing.add(key)) {
                     arr.put(JSONObject().apply { put("title", title); put("category", cat); put("year", y); put("month", m); put("day", d) })
                     added++
