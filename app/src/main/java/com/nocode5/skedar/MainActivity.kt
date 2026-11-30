@@ -46,7 +46,8 @@ class MainActivity : AppCompatActivity() {
         val calView = findViewById<InteractiveCalendarView>(R.id.interactive_calendar)
         val settingsPanel = findViewById<ScrollView>(R.id.settings_panel)
 
-        calView.monthOffset = prefs.getInt("month_offset", 0)
+        calView.monthOffset = 0
+        prefs.edit().putInt("month_offset", 0).apply()
         calView.onMonthChanged = { off -> prefs.edit().putInt("month_offset", off).apply(); SkedarWidgetProvider.updateAllWidgets(this) }
 
         calView.onHeaderTapped = {
@@ -151,6 +152,23 @@ class MainActivity : AppCompatActivity() {
             tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) { tts?.language = Locale.getDefault(); tts?.speak(CalendarHelper.getNextEventSummary(this).replace("\n", ". "), TextToSpeech.QUEUE_FLUSH, null, "skedar_next") } }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        val now = Calendar.getInstance()
+        selectedYear = now.get(Calendar.YEAR); selectedMonth = now.get(Calendar.MONTH); selectedDay = now.get(Calendar.DAY_OF_MONTH)
+        findViewById<Button>(R.id.btn_pick_date).text = "$selectedDay/${selectedMonth + 1}/$selectedYear"
+        findViewById<InteractiveCalendarView>(R.id.interactive_calendar).monthOffset = 0
+        getSharedPreferences("skedar_prefs", MODE_PRIVATE).edit().putInt("month_offset", 0).apply()
+        SkedarWidgetProvider.updateAllWidgets(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        getSharedPreferences("skedar_prefs", MODE_PRIVATE).edit().putInt("month_offset", 0).apply()
+        SkedarWidgetProvider.updateAllWidgets(this)
+    }
+
     private fun refreshNextEvent() { findViewById<TextView>(R.id.tv_next_event).text = CalendarHelper.getNextEventSummary(this) }
     override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
 }

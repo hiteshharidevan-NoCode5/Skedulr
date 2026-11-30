@@ -16,6 +16,25 @@ import kotlin.math.min
 
 class SkedarWidgetProvider : AppWidgetProvider() {
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        val prefs = context.getSharedPreferences("skedar_prefs", Context.MODE_PRIVATE)
+        when (intent.action) {
+            "com.nocode5.skedar.PREV_MONTH" -> {
+                prefs.edit().putInt("month_offset", prefs.getInt("month_offset", 0) - 1).apply()
+                updateAllWidgets(context)
+            }
+            "com.nocode5.skedar.NEXT_MONTH" -> {
+                prefs.edit().putInt("month_offset", prefs.getInt("month_offset", 0) + 1).apply()
+                updateAllWidgets(context)
+            }
+            "com.nocode5.skedar.TODAY_MONTH" -> {
+                prefs.edit().putInt("month_offset", 0).apply()
+                updateAllWidgets(context)
+            }
+        }
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) updateWidget(context, appWidgetManager, appWidgetId)
     }
@@ -30,6 +49,11 @@ class SkedarWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SkedarWidgetProvider::class.java))
             for (id in ids) updateWidget(context, manager, id)
+        }
+
+        private fun actionPendingIntent(context: Context, action: String, reqCode: Int): PendingIntent {
+            val intent = Intent(context, SkedarWidgetProvider::class.java).apply { this.action = action }
+            return PendingIntent.getBroadcast(context, reqCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
@@ -52,17 +76,17 @@ class SkedarWidgetProvider : AppWidgetProvider() {
             val pxW = if (aspect >= 1f) 720 else (720f * aspect).toInt().coerceIn(280, 720)
             val pxH = if (aspect >= 1f) (720f / aspect).toInt().coerceIn(280, 720) else 720
 
-            val bitmap = renderCalendarBitmap(
-                context, pxW, pxH, shape, opacity, showEvents, showHolidays, textColorHex, scalePercent, monthOffset
-            )
+            val bitmap = renderCalendarBitmap(context, pxW, pxH, shape, opacity, showEvents, showHolidays, textColorHex, scalePercent, monthOffset)
             val views = RemoteViews(context.packageName, R.layout.widget_skedar)
             views.setImageViewBitmap(R.id.widget_canvas, bitmap)
 
-            val intent = Intent(context, MainActivity::class.java)
-            val pendingIntent = PendingIntent.getActivity(
-                context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+            val openAppIntent = Intent(context, MainActivity::class.java)
+            val openPending = PendingIntent.getActivity(context, 0, openAppIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_root, openPending)
+            views.setOnClickPendingIntent(R.id.widget_btn_prev, actionPendingIntent(context, "com.nocode5.skedar.PREV_MONTH", 101))
+            views.setOnClickPendingIntent(R.id.widget_btn_today, actionPendingIntent(context, "com.nocode5.skedar.TODAY_MONTH", 102))
+            views.setOnClickPendingIntent(R.id.widget_btn_next, actionPendingIntent(context, "com.nocode5.skedar.NEXT_MONTH", 103))
+
             manager.updateAppWidget(widgetId, views)
         }
 
@@ -100,7 +124,7 @@ class SkedarWidgetProvider : AppWidgetProvider() {
             val daySize = (refDim * 0.052f * scaleFactor).coerceIn(13f, 38f)
 
             val cx = width / 2f
-            val monthTitle = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time).uppercase()
+            val monthTitle = "‹   " + SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(cal.time).uppercase() + "   ›"
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = parsedTextColor; textSize = titleSize; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER; setShadowLayer(5f, 0f, 2f, shadowColor)
