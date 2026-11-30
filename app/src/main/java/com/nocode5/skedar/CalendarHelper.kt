@@ -102,6 +102,23 @@ object CalendarHelper {
         return added
     }
 
+    fun deduplicateEntries(context: Context): Int {
+        val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
+        val arr = JSONArray(prefs.getString("items", "[]"))
+        val kept = JSONArray()
+        val seen = mutableSetOf<String>()
+        var removed = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val rawTitle = o.getString("title").trim()
+            val coreTitle = rawTitle.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").lowercase()
+            val key = "$coreTitle|${o.getInt("year")}|${o.getInt("month")}|${o.getInt("day")}"
+            if (seen.add(key)) kept.put(o) else removed++
+        }
+        prefs.edit().putString("items", kept.toString()).apply()
+        return removed
+    }
+
     fun deleteLocalEntriesForDate(context: Context, year: Int, monthZeroBased: Int, day: Int): Int {
         val prefs = context.getSharedPreferences("skedar_entries", Context.MODE_PRIVATE)
         val arr = JSONArray(prefs.getString("items", "[]"))

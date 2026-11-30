@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_close_settings).setOnClickListener { settingsPanel.visibility = View.GONE; calView.invalidate() }
 
         findViewById<Button>(R.id.btn_import_ics).setOnClickListener { importFileLauncher.launch(arrayOf("*/*")) }
+        findViewById<Button>(R.id.btn_clean_duplicates).setOnClickListener { val rem = CalendarHelper.deduplicateEntries(this); refreshNextEvent(); calView.invalidate(); SkedarWidgetProvider.updateAllWidgets(this); Toast.makeText(this, "Removed $rem duplicate entry(s)!", Toast.LENGTH_LONG).show() }
         findViewById<Button>(R.id.btn_export_backup).setOnClickListener {
             try {
                 val json = CalendarHelper.exportBackupJson(this)
